@@ -1,0 +1,41 @@
+# One file per site. Copy this to sites/<your-site>.yaml (git-ignored by default) and edit.
+name: example
+base_url: https://www.example.com
+# data_dir: ../data/example      # where dated snapshots go (default: data/<name> next to sites/)
+
+# The pages you benchmark: one or more real URLs for every template on the site. Pick pages with traffic, because
+# Google only reports field data for URLs with enough Chrome visits; the rest fall back to whole-site figures.
+page_types:
+  homepage: [/]
+  listing: [/products, /blog]
+  detail: [/products/example-product]
+  article: [/blog/example-post]
+  contact: [/contact]
+
+# Sweep: find every template, not just the ones above.
+sweep:
+  seeds: [/, /products, /blog]     # pages whose links are collected
+  per_type: 3                      # URLs sampled per page type
+  classify:                        # optional: regex rules, first match wins; else the first path segment
+    - { type: product-detail, pattern: "^/products/[^/]+$" }
+    - { type: article, pattern: "^/blog/[^/]+$" }
+
+# Cookie banner accept button (CSS selector). Used by the CLS visit and as the first INP tap.
+consent:
+  accept: "#onetrust-accept-btn-handler"
+
+# INP: taps to make after the page has loaded, in order. selector, or role + label (accessible name).
+interactions:
+  - { name: open menu, selector: "button[aria-label*='menu' i]" }
+  - { name: close menu, selector: "button[aria-label*='close' i]" }
+  - { name: gallery next, role: button, label: Next }
+  - { name: accordion, selector: "details > summary", then: escape }
+
+lab:
+  cpu_slowdown: 4                  # 4x is a fair stand-in for a mid-range Android phone
+  # desktop_viewports: [[1280, 720], [1366, 768], [1440, 900], [1536, 864], [1920, 1080]]
+  # mobile: { width: 412, height: 915, dpr: 2.625 }
+
+# Releases, shown on reports so readers can line the field data up with what shipped.
+releases:
+  - "2026-01-15: hero images preloaded, below-the-fold images deferred"

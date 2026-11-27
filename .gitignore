@@ -1,0 +1,7 @@
+data/
+*.pyc
+__pycache__/
+.venv/
+.env
+sites/*.yaml
+!sites/example.yaml
