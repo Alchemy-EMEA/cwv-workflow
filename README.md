@@ -30,6 +30,18 @@ export CRUX_API_KEY=...            # field data (recommended)
 export PSI_API_KEY=...             # optional: PageSpeed Insights, also gives a Lighthouse lab run per URL
 ```
 
+## Using Claude Code or another coding agent
+
+Point your agent at this repo and it will read [AGENTS.md](AGENTS.md): what gets installed, how to set up your site,
+the order to run things in and how to explain the results. In Claude Code, open the folder and run `/cwv` for a
+guided walk through all six steps. A prompt to start with:
+
+```
+Clone https://github.com/Alchemy-EMEA/cwv-workflow and read its AGENTS.md. Then help me set it up for my website:
+ask me for one real page for each type of page, create the site config, run the benchmark and tell me in plain
+English which Core Web Vitals fail and where.
+```
+
 ## Set up a site
 
 Copy `sites/example.yaml` to `sites/<your-site>.yaml`. The one thing that matters most is `page_types`: **one or
