@@ -57,7 +57,10 @@ async def visit(b, site, path, device, throttle):
         flags.append("LCP image is lazy-loaded")
     if lcp and lcp.get("url") and lcp.get("fetchpriority") != "high" and not any(p["fired"] for p in facts["preloads"]):
         flags.append("LCP image has no preload and no fetchpriority=high")
-    early_hidden = [i for i in facts["images"] if not i["visible"] and i["started"] is not None and lcp_t and i["started"] < lcp_t]
+    # Visibility is read after load, so exclude the LCP image itself (a hero cover image may be hidden later, e.g. by a video).
+    lcp_src = (lcp or {}).get("url") or ""
+    early_hidden = [i for i in facts["images"] if not i["visible"] and i["started"] is not None and lcp_t and i["started"] < lcp_t
+                    and not (lcp_src and i["src"] and lcp_src.startswith(i["src"][:150]))]
     if early_hidden:
         flags.append(f"{len(early_hidden)} images not on screen started loading before the LCP")
     oversized = [i for i in facts["images"] if i["visible"] and i["shown"][0] and i["natural"][0] > 2.5 * i["shown"][0]]
