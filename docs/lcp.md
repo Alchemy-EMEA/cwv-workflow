@@ -19,3 +19,11 @@ LCP time splits into four phases (web.dev/articles/optimize-lcp):
 
 Run `--throttle` too. Unthrottled runs on a fast connection hide competition between requests that slower visitors
 see.
+
+## Comparing Lighthouse lab runs over time
+
+PageSpeed Insights doesn't report the network throttling it used; it applies Lighthouse's defaults for the device.
+It does report the Lighthouse version and the test machine's speed score (`benchmarkIndex`), and both change between
+runs. `cwv field --source psi` saves them with each lab figure. Mobile lab figures can vary severalfold between runs on
+the same page, so compare mobile over time with field data, and treat lab comparisons as meaningful only when the
+change is much larger than the run-to-run spread.

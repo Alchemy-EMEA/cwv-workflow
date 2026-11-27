@@ -94,11 +94,16 @@ def psi_record(key, form_factor, url):
 
     le = d.get("loadingExperience") or {}
     own = None if le.get("origin_fallback") else metrics(le)   # PSI falls back to origin data when a URL has none
-    audits = d.get("lighthouseResult", {}).get("audits", {})
+    lr = d.get("lighthouseResult", {})
+    audits = lr.get("audits", {})
     nv = lambda a: audits.get(a, {}).get("numericValue")
+    # PSI doesn't report its network throttling settings, so keep what it does report about the run: the Lighthouse
+    # version and the test machine's speed score (benchmarkIndex). Both vary between runs and affect lab figures.
     return {"url": own, "origin": metrics(d.get("originLoadingExperience")),
             "lab": {"lcp_ms": nv("largest-contentful-paint"), "cls": nv("cumulative-layout-shift"),
-                    "tbt_ms": nv("total-blocking-time")}}
+                    "tbt_ms": nv("total-blocking-time"), "lighthouse_version": lr.get("lighthouseVersion"),
+                    "benchmark_index": (lr.get("environment") or {}).get("benchmarkIndex"),
+                    "fetch_time": lr.get("fetchTime")}}
 
 
 def collect(site, urls, source="crux", workers=4):
