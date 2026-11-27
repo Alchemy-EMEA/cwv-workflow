@@ -20,7 +20,7 @@ Say this in plain words and wait for a go-ahead:
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-python -c "import shutil, sys; sys.exit(0 if shutil.which('google-chrome') or __import__('pathlib').Path('/Applications/Google Chrome.app').exists() else 1)" || playwright install chromium
+playwright install chromium    # only if Google Chrome isn't installed; check first
 pytest -q            # 11 tests, a few seconds
 ```
 
