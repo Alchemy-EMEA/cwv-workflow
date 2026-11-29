@@ -6,17 +6,23 @@ Two sources:
 - psi: the PageSpeed Insights API. Same CrUX data plus a Lighthouse lab run per URL, but slower, and Google has said
   it plans to stop including CrUX data in this API, so treat it as a fallback.
 
+Form factors: phone ("mobile"), desktop, tablet and "all-devices" (CrUX's figure for every device combined, the one
+Search Console shows when you don't split by device). PSI only offers mobile and desktop. Low-traffic URLs often have
+no tablet data; a URL or origin with no data for a form factor is saved as null, as before.
+
 Key from the environment: CRUX_API_KEY (or GOOGLE_API_KEY) for crux, PSI_API_KEY (or GOOGLE_API_KEY) for psi.
 """
 import json
 import os
 import ssl
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 from . import store
+from .config import FORM_FACTORS as ALL_FORM_FACTORS
 
 try:
     import certifi
@@ -26,7 +32,9 @@ except ImportError:  # pragma: no cover
 
 CRUX = "https://chromeuxreport.googleapis.com/v1/records:"
 PSI = "https://www.googleapis.com/pagespeedonline/v5/runPagespeed"
-FORM_FACTORS = {"mobile": "PHONE", "desktop": "DESKTOP"}
+# Our name -> CrUX formFactor. None means omit formFactor: CrUX then returns all devices combined.
+FORM_FACTORS = {"mobile": "PHONE", "desktop": "DESKTOP", "tablet": "TABLET", "all-devices": None}
+PSI_FORM_FACTORS = ("mobile", "desktop")   # PSI's "strategy"; it has no tablet or combined figure
 CRUX_METRICS = {"lcp_ms": "largest_contentful_paint", "cls": "cumulative_layout_shift", "inp_ms": "interaction_to_next_paint"}
 PSI_METRICS = {"lcp_ms": "LARGEST_CONTENTFUL_PAINT_MS", "cls": "CUMULATIVE_LAYOUT_SHIFT_SCORE", "inp_ms": "INTERACTION_TO_NEXT_PAINT"}
 
@@ -38,9 +46,26 @@ def _key(*names):
     raise SystemExit(f"Set {' or '.join(names)} in the environment.")
 
 
-def _post(url, body, timeout=60):
+def _post(url, body, timeout=60, retries=4):
+    """POST JSON. Retries on 429 (the CrUX API allows 150 queries a minute) with a growing wait."""
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
-    return json.load(urllib.request.urlopen(req, timeout=timeout, context=_CTX))
+    for attempt in range(retries + 1):
+        try:
+            return json.load(urllib.request.urlopen(req, timeout=timeout, context=_CTX))
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or attempt == retries:
+                raise
+            time.sleep(5 * 2 ** attempt)
+
+
+def _body(form_factor, url=None, origin=None):
+    if form_factor not in FORM_FACTORS:
+        raise ValueError(f"form factor {form_factor!r}: use one of {', '.join(FORM_FACTORS)}")
+    body = {"metrics": list(CRUX_METRICS.values())}
+    if FORM_FACTORS[form_factor]:
+        body["formFactor"] = FORM_FACTORS[form_factor]
+    body["url" if url else "origin"] = url or origin
+    return body
 
 
 def _num(v):
@@ -49,10 +74,8 @@ def _num(v):
 
 def crux_record(key, form_factor, url=None, origin=None):
     """p75 for LCP, CLS, INP from the CrUX API. Returns None when Google has no data for that URL or origin."""
-    body = {"formFactor": FORM_FACTORS[form_factor], "metrics": list(CRUX_METRICS.values())}
-    body["url" if url else "origin"] = url or origin
     try:
-        rec = _post(f"{CRUX}queryRecord?key={key}", body)["record"]
+        rec = _post(f"{CRUX}queryRecord?key={key}", _body(form_factor, url, origin))["record"]
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return None
@@ -65,10 +88,8 @@ def crux_record(key, form_factor, url=None, origin=None):
 
 def crux_history(key, form_factor, url=None, origin=None):
     """Weekly p75 series (one point per 28-day window, up to 25) from the CrUX History API."""
-    body = {"formFactor": FORM_FACTORS[form_factor], "metrics": list(CRUX_METRICS.values())}
-    body["url" if url else "origin"] = url or origin
     try:
-        rec = _post(f"{CRUX}queryHistoryRecord?key={key}", body)["record"]
+        rec = _post(f"{CRUX}queryHistoryRecord?key={key}", _body(form_factor, url, origin))["record"]
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return None
@@ -106,9 +127,17 @@ def psi_record(key, form_factor, url):
                     "fetch_time": lr.get("fetchTime")}}
 
 
-def collect(site, urls, source="crux", workers=4):
-    """Field snapshot for [(page_type, path)]. Returns the payload saved as field.json."""
-    jobs = [(t, p, ff) for t, p in urls for ff in FORM_FACTORS]
+def form_factors_for(source, form_factors=None):
+    """The form factors to request, in report order. PSI drops tablet and all-devices, which it doesn't offer."""
+    wanted = [ff for ff in ALL_FORM_FACTORS if ff in (form_factors or ALL_FORM_FACTORS)]
+    return [ff for ff in wanted if ff in PSI_FORM_FACTORS] if source == "psi" else wanted
+
+
+def collect(site, urls, source="crux", workers=4, form_factors=None):
+    """Field snapshot for [(page_type, path)]. Returns the payload saved as field.json.
+    form_factors: any of mobile, desktop, tablet, all-devices (default all four; PSI: mobile and desktop only)."""
+    ffs = form_factors_for(source, form_factors)
+    jobs = [(t, p, ff) for t, p in urls for ff in ffs]
     if source == "crux":
         key = _key("CRUX_API_KEY", "GOOGLE_API_KEY")
 
@@ -118,7 +147,7 @@ def collect(site, urls, source="crux", workers=4):
                 return {"type": t, "path": p, "form_factor": ff, "url": crux_record(key, ff, url=site.url(p))}
             except Exception as e:  # keep the run going; the error is recorded
                 return {"type": t, "path": p, "form_factor": ff, "error": repr(e)[:200]}
-        origin = {ff: crux_record(key, ff, origin=site.base_url) for ff in FORM_FACTORS}
+        origin = {ff: crux_record(key, ff, origin=site.base_url) for ff in ffs}
     else:
         key = _key("PSI_API_KEY", "GOOGLE_API_KEY")
 
@@ -138,13 +167,16 @@ def collect(site, urls, source="crux", workers=4):
         o = r.pop("_origin", None)
         if o and r["form_factor"] not in origin:
             origin[r["form_factor"]] = o
-    return {"site": site.name, "date": store.today(), "source": source, "origin": origin, "pages": rows}
+    skipped = [ff for ff in (form_factors or ALL_FORM_FACTORS) if ff not in ffs]
+    return {"site": site.name, "date": store.today(), "source": source, "form_factors": ffs,
+            **({"skipped_form_factors": skipped} if skipped else {}), "origin": origin, "pages": rows}
 
 
-def history(site, urls):
+def history(site, urls, form_factors=None):
     key = _key("CRUX_API_KEY", "GOOGLE_API_KEY")
-    out = {"site": site.name, "date": store.today(), "origin": {}, "pages": []}
-    for ff in FORM_FACTORS:
+    ffs = form_factors_for("crux", form_factors)
+    out = {"site": site.name, "date": store.today(), "form_factors": ffs, "origin": {}, "pages": []}
+    for ff in ffs:
         out["origin"][ff] = crux_history(key, ff, origin=site.base_url)
         for t, p in urls:
             out["pages"].append({"type": t, "path": p, "form_factor": ff, "series": crux_history(key, ff, url=site.url(p))})

@@ -17,8 +17,10 @@ work. Keep the user in the loop at each step: show what you found and ask before
    get the key and continue with the lab tests. Summarise which metrics fail, on which device, sitewide and per page.
 4. **Find failing templates.** `cwv sweep`. Report which page types Google scores on their own and which fail. If
    every template fails the same metric, say the cause is likely shared code.
-5. **Diagnose the failing metric.** `cwv lcp`, `cwv cls` or `cwv inp` on the failing page types (LCP: try
-   `--throttle`; CLS: `--runs 3`; INP: check the taps were found). Read `data/<name>/<date>/<metric>.json` for detail.
+5. **Diagnose the failing metric.** `cwv lcp`, `cwv cls` or `cwv inp` on the failing page types and devices (LCP: try
+   `--throttle`; CLS: `--runs 3`; INP: check the taps and clicks were found). Each runs on phones, tablets and desktops
+   at several sizes; narrow with `--device mobile|tablet|desktop` or `--viewport WxH`, and say which device and size
+   each finding comes from. Read `data/<name>/<date>/<metric>.json` for detail.
 6. **Write the fixes.** For each cause: what it is, the evidence (figures from the run), the change to make, and who
    owns it (developers, or whoever manages tags and the consent tool). Offer `cwv report --pdf` for the numbers.
 7. **Plan the check.** Re-run the same lab test on release day; take `cwv field` again at least 28 days after the

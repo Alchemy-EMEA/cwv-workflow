@@ -1,0 +1,6 @@
+playwright>=1.44
+pyyaml>=6
+certifi
+
+[dev]
+pytest>=8

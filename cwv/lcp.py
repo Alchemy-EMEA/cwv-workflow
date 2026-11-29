@@ -1,6 +1,7 @@
 """Lab LCP diagnosis: which element is the LCP, how its time splits into the four phases, and what competed with it.
 
-Per page and device: one cold visit (fresh context), optionally throttled. Records the LCP element and its attributes
+Per page, device and screen size: one cold visit (fresh context), optionally throttled. The LCP element often changes
+between a phone, a tablet and a desktop layout, and between desktop sizes, so the default runs every configured size. Records the LCP element and its attributes
 (lazy loading on the LCP image is a classic mistake), the phases (TTFB, resource load delay, load duration, render
 delay), every request that started before the LCP, image preloads and whether they fired, and content that loaded
 before the LCP but was not visible: closed menus, hidden pop-ups, off-screen slides and embeds.
@@ -37,10 +38,8 @@ PAGE_FACTS = r"""(lcpT) => {
 
 
 async def visit(b, site, path, device, throttle):
-    if device == "desktop":
-        ctx, pg = await lab.desktop_page(b, site, (1440, 900), throttle=throttle)
-    else:
-        ctx, pg = await lab.mobile_page(b, site, throttle_network=throttle)
+    dev = device if not isinstance(device, str) else site.device(device)
+    ctx, pg = await lab.device_page(b, site, dev, throttle_network=throttle)
     resp = await pg.goto(site.url(path), wait_until="load", timeout=120000)
     await pg.wait_for_timeout(12000 if throttle else 5000)
     main = (await lab.frames_data(pg))[0]["data"] or {"lcp": []}
@@ -71,23 +70,37 @@ async def visit(b, site, path, device, throttle):
         flags.append(f"{len(hidden_iframes)} hidden iframes loaded with the page")
     if phases and lcp_t and phases["render_delay"] > 0.5 * lcp_t:
         flags.append("most of the LCP is render delay: look for main-thread work or the element being hidden until JS runs")
-    return {"path": path, "device": device, "throttled": throttle, "status": resp.status if resp else None,
+    return {"path": path, "device": dev.kind, "viewport": dev.viewport, "cpu_slowdown": dev.cpu_slowdown,
+            "throttled": throttle, "status": resp.status if resp else None,
             "lcp_ms": lcp_t, "element": lcp and lcp["el"], "lcp_url": lcp and lcp.get("url"), "phases": phases,
             "before_lcp": facts["before_lcp"], "preloads": facts["preloads"], "flags": flags,
             "hidden_images_before_lcp": early_hidden[:20], "oversized_images": oversized[:20], "hidden_iframes": hidden_iframes}
 
 
-async def run(site, targets, devices=("mobile", "desktop"), throttle=False, log=print):
-    out = []
+async def run(site, targets, devices=None, throttle=False, log=print):
+    """devices: Device objects, kind names or (w, h) sizes (see Site.resolve_devices); default every configured size."""
+    devices = site.resolve_devices(devices)
+    out, errors = [], []
     async with lab.browser() as b:
         for t, p in targets:
             for d in devices:
-                r = await visit(b, site, p, d, throttle)
+                try:
+                    r = await visit(b, site, p, d, throttle)
+                except Exception as e:   # one failed visit shouldn't lose the rest of the run
+                    errors.append({"path": p, "device": d.kind, "viewport": d.viewport, "error": repr(e)[:200]})
+                    log(f"{d.name:17} {p[:50]:50} error {errors[-1]['error']}")
+                    continue
                 r["type"] = t
                 out.append(r)
                 ph = r["phases"] or {}
-                log(f"{d:7} {p[:60]:60} LCP {r['lcp_ms']}ms  ttfb {ph.get('ttfb')} delay {ph.get('load_delay')} "
+                log(f"{d.name:17} {p[:50]:50} LCP {r['lcp_ms']}ms  ttfb {ph.get('ttfb')} delay {ph.get('load_delay')} "
                     f"load {ph.get('load_duration')} render {ph.get('render_delay')}  {r['element']}")
                 for f in r["flags"]:
                     log(f"        ! {f}")
-    return {"site": site.name, "throttled": throttle, "results": out}
+    return {"site": site.name, "throttled": throttle, "devices": [d.name for d in devices], "results": out,
+            "errors": errors}
+
+
+def key(r):
+    """Same-day merge key. Rows saved before screen sizes were recorded have no viewport."""
+    return r["path"], r["device"], r.get("viewport"), r["throttled"]

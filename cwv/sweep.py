@@ -63,11 +63,11 @@ def summarise(field_payload):
     return sorted(by.values(), key=lambda r: (r["form_factor"], r["type"]))
 
 
-async def run(site, source="crux", log=print):
+async def run(site, source="crux", log=print, form_factors=None):
     discovered = await discover(site, log)
     picks = sample(discovered, site.sweep_per_type)
     log(f"{sum(len(v) for v in discovered.values())} links in {len(discovered)} page types; sampling {len(picks)}")
-    payload = field.collect(site, picks, source=source)
+    payload = field.collect(site, picks, source=source, form_factors=form_factors)
     payload["discovered"] = discovered
     payload["summary"] = summarise(payload)
     return payload
