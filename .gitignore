@@ -5,3 +5,4 @@ __pycache__/
 .env
 sites/*.yaml
 !sites/example.yaml
+*.egg-info/
