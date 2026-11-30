@@ -20,21 +20,33 @@ sweep:
     - { type: product-detail, pattern: "^/products/[^/]+$" }
     - { type: article, pattern: "^/blog/[^/]+$" }
 
-# Cookie banner accept button (CSS selector). Used by the CLS visit and as the first INP tap.
+# Cookie banner accept button (CSS selector). Used by the CLS visit and as the first INP tap or click.
 consent:
   accept: "#onetrust-accept-btn-handler"
 
-# INP: taps to make after the page has loaded, in order. selector, or role + label (accessible name).
+# INP: taps (phones, tablets) and clicks (desktop) to make after the page has loaded, in order. selector, or role +
+# label (accessible name). On desktop each is then repeated from the keyboard: focus, then Enter (or `key:`). A control
+# that only exists at some sizes (a phone menu button) is skipped where it's hidden. Avoid links that leave the page.
 interactions:
   - { name: open menu, selector: "button[aria-label*='menu' i]" }
   - { name: close menu, selector: "button[aria-label*='close' i]" }
   - { name: gallery next, role: button, label: Next }
   - { name: accordion, selector: "details > summary", then: escape }
+  # - { name: filter, selector: "#filter-toggle", key: " " }   # Space instead of Enter for the keyboard pass
 
+# Lab devices for `cwv lcp`, `cwv cls` and `cwv inp`. Each device runs at one or more sizes (width, height and,
+# optionally, pixel density). The defaults are shown; uncomment to change them. Google's field data comes from Chrome,
+# which doesn't include iPhones or iPads, so the phone and tablet sizes are common Android ones.
+# lcp and cls run every size (8 visits per page); inp runs the first size of each device (3). Narrow a run with
+# --device mobile|tablet|desktop, --viewport WxH or --sizes first.
 lab:
-  cpu_slowdown: 4                  # 4x is a fair stand-in for a mid-range Android phone
-  # desktop_viewports: [[1280, 720], [1366, 768], [1440, 900], [1536, 864], [1920, 1080]]
-  # mobile: { width: 412, height: 915, dpr: 2.625 }
+  cpu_slowdown: 4                  # phones: 4x is a fair stand-in for a mid-range Android phone
+  # devices:
+  #   mobile:  { cpu_slowdown: 4, sizes: [[412, 915, 2.625], [360, 800, 3]] }
+  #   tablet:  { cpu_slowdown: 2, sizes: [[800, 1280, 2]] }
+  #   desktop: { cpu_slowdown: 1, sizes: [[1280, 720], [1366, 768], [1440, 900], [1536, 864], [1920, 1080]] }
+  # Older keys still work: desktop_viewports: [[1366, 768], ...] and mobile: { width: 412, height: 915, dpr: 2.625 }
+  # (the first phone size). Where both are given, devices wins.
 
 # Releases, shown on reports so readers can line the field data up with what shipped.
 releases:

@@ -18,7 +18,17 @@ LCP time splits into four phases (web.dev/articles/optimize-lcp):
 - Render delay over half the LCP, which points at main-thread work rather than the image.
 
 Run `--throttle` too. Unthrottled runs on a fast connection hide competition between requests that slower visitors
-see.
+see. Throttled runs use Lighthouse's desktop network profile on desktop and its mobile profile on phones and tablets.
+
+## Devices and screen sizes
+
+The LCP element often changes with screen size: a hero image on the phone layout, a headline on a wide desktop, a
+cookie banner's text on a small laptop. Images that load off-screen also depend on the layout (a desktop menu that's
+hidden on phones, a carousel that shows one slide on a phone and three on a desktop). So `cwv lcp` runs every
+configured size by default: two phones (412x915, 360x800), a tablet (800x1280) and five desktops (1280x720 to
+1920x1080), each with its own user agent, pixel density and CPU slowdown (4x phone, 2x tablet, none on desktop). Use
+`--device mobile|tablet|desktop` for one device, `--viewport WxH` for one size, or `--sizes first` for one size per
+device. Each result records its `device` and `viewport`.
 
 ## Comparing Lighthouse lab runs over time
 

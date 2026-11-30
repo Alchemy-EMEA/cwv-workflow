@@ -1,6 +1,7 @@
 """Shared browser plumbing for the lab commands: Chrome via Playwright, fresh context per visit, observers injected
 before any page script runs, in every frame (so shifts inside iframes such as video embeds are visible too)."""
 from contextlib import asynccontextmanager
+from dataclasses import replace
 
 from playwright.async_api import async_playwright
 
@@ -51,23 +52,28 @@ async def browser(headless=True):
             await b.close()
 
 
-async def desktop_page(b, site, viewport, throttle=False):
-    ctx = await b.new_context(viewport={"width": viewport[0], "height": viewport[1]}, user_agent=site.ua_desktop)
+async def device_page(b, site, dev, throttle_network=False):
+    """A fresh context and page for one lab Device: its screen size, pixel density, touch, user agent and CPU slowdown.
+    throttle_network adds Lighthouse's network profile (desktop for desktops, mobile for phones and tablets)."""
+    ctx = await b.new_context(viewport={"width": dev.width, "height": dev.height}, device_scale_factor=dev.dpr,
+                              is_mobile=dev.touch, has_touch=dev.touch, user_agent=dev.user_agent)
     await ctx.add_init_script(OBSERVERS)
     pg = await ctx.new_page()
-    if throttle:
-        await _throttle(ctx, pg, "desktop", cpu=1)
+    network = ("desktop" if dev.kind == "desktop" else "mobile") if throttle_network else None
+    if network or (dev.cpu_slowdown or 1) > 1:
+        await _throttle(ctx, pg, network, cpu=dev.cpu_slowdown)
     return ctx, pg
+
+
+async def desktop_page(b, site, viewport, throttle=False):
+    """Older entry point: a desktop at this viewport, no CPU slowdown."""
+    dev = replace(site.device("desktop", viewport[0], viewport[1]), cpu_slowdown=1)
+    return await device_page(b, site, dev, throttle_network=throttle)
 
 
 async def mobile_page(b, site, throttle_network=False):
-    m = site.mobile
-    ctx = await b.new_context(viewport={"width": m["width"], "height": m["height"]}, device_scale_factor=m["dpr"],
-                              is_mobile=True, has_touch=True, user_agent=site.ua_mobile)
-    await ctx.add_init_script(OBSERVERS)
-    pg = await ctx.new_page()
-    await _throttle(ctx, pg, "mobile" if throttle_network else None, cpu=site.cpu_slowdown)
-    return ctx, pg
+    """Older entry point: the first configured phone size, with the phone CPU slowdown."""
+    return await device_page(b, site, site.device("mobile"), throttle_network)
 
 
 async def _throttle(ctx, pg, network, cpu):
@@ -100,11 +106,14 @@ async def frames_data(pg):
     return out
 
 
-async def scroll_through(pg, step=300, pause_ms=350):
-    """Wheel-scroll to the bottom and back, like a reader. Scrolling is not 'recent input', so shifts it causes count."""
+async def scroll_through(pg, step=300, pause_ms=350, touch=False):
+    """Scroll to the bottom and back, like a reader: mouse wheel on desktop, finger swipes on a touch screen.
+    Scrolling is not 'recent input', so shifts it causes count."""
     vw = pg.viewport_size or {"width": 800, "height": 600}
-    await pg.mouse.move(vw["width"] // 2, vw["height"] // 2)
     height = await pg.evaluate("document.documentElement.scrollHeight")
+    if touch and await _swipe_through(pg, vw, height, pause_ms):
+        return
+    await pg.mouse.move(vw["width"] // 2, vw["height"] // 2)
     for _ in range(int(height / step) + 2):
         await pg.mouse.wheel(0, step)
         await pg.wait_for_timeout(pause_ms)
@@ -112,6 +121,36 @@ async def scroll_through(pg, step=300, pause_ms=350):
     for _ in range(int(height / step) + 2):
         await pg.mouse.wheel(0, -step)
         await pg.wait_for_timeout(pause_ms // 2)
+
+
+async def _swipe_through(pg, vw, height, pause_ms):
+    """Touch swipes of about half a screen, down to the bottom and back up. False if Chrome refuses the gesture."""
+    try:
+        cdp = await pg.context.new_cdp_session(pg)
+    except Exception:
+        return False
+    swipe = int(vw["height"] * 0.5)
+    x = vw["width"] // 2
+
+    async def gesture(distance, y):
+        await cdp.send("Input.synthesizeScrollGesture", {"x": x, "y": y, "yDistance": distance, "speed": 1500,
+                                                         "gestureSourceType": "touch", "preventFling": True})
+    try:
+        for _ in range(int(height / swipe) + 2):
+            await gesture(-swipe, int(vw["height"] * 0.75))   # finger moves up: the page scrolls down
+            await pg.wait_for_timeout(pause_ms)
+        await pg.wait_for_timeout(2000)
+        for _ in range(int(height / swipe) + 2):
+            await gesture(swipe, int(vw["height"] * 0.25))
+            await pg.wait_for_timeout(pause_ms // 2)
+    except Exception:
+        return False
+    finally:
+        try:
+            await cdp.detach()
+        except Exception:
+            pass
+    return True
 
 
 async def click_if_visible(pg, selector, tap=False):
